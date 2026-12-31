@@ -1,0 +1,38 @@
+name: build
+on: [push, workflow_dispatch]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unzip the source
+        run: |
+          zip=$(ls village-expansion*.zip | sort -V | tail -n 1)
+          echo "Using $zip"
+          unzip -q "$zip" -d extracted
+          dir=$(dirname "$(find extracted -name settings.gradle | head -n 1)")
+          echo "PROJECT=$dir" >> "$GITHUB_ENV"
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '25' }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: '9.6.0' }
+      - name: Generate village data and build
+        run: |
+          cd "$PROJECT"
+          python3 tools/generate_village.py
+          gradle build --stacktrace
+      - uses: actions/upload-artifact@v4
+        with: { name: village-expansion-jar, path: "${{ env.PROJECT }}/build/libs/*.jar", if-no-files-found: error }
+      - name: Verify villages
+        run: |
+          cd "$PROJECT"
+          java tools/RulesCheck.java
+          python3 tools/verify_village.py
+      - name: Test on a server
+        run: |
+          cd "$PROJECT"
+          gradle wrapper --gradle-version 9.6.0
+          bash tools/smoke_test.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: server-log, path: "${{ env.PROJECT }}/server.log", if-no-files-found: ignore }
